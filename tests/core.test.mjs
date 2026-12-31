@@ -255,3 +255,11 @@ test('JSON-LD recipe metadata includes description, category, cuisine and keywor
   assert.equal(metadata.cuisine,'Γαλλική');
   assert.deepEqual(metadata.tags,['Αλεύρι','Brunch','Πρωινό']);
 });
+
+
+test('Argiro HTML tag extraction stops before cook-more and related recipe cards',()=>{
+  const html='<html><body><h2>TAGS</h2><a>ΑΛΕΥΡΙ</a><a>BRUNCH</a><a>LOW BUDGET</a><a>ΠΡΩΙΝΟ</a><a>ΣΥΝΤΑΓΕΣ ΓΙΑ ΠΑΙΔΙΑ</a><a>ΓΑΛΛΙΚΗ</a><h2>ΜΑΓΕΙΡΕΨΕ ΑΚΟΜΑ</h2><a>Ρολό μαρέγκας με κρέμα λεμονιού και μαρμελάδα</a><a>Κέικ καρύδας με ανανά χωρίς γλουτένη</a><a>Μπισκότα με φυστικοβούτυρο</a><h2>Επικοινωνία</h2></body></html>';
+  const metadata=extractRecipeMetadataFromHtml(html);
+  assert.deepEqual(metadata.tags,['ΑΛΕΥΡΙ','BRUNCH','LOW BUDGET','ΠΡΩΙΝΟ','ΣΥΝΤΑΓΕΣ ΓΙΑ ΠΑΙΔΙΑ','ΓΑΛΛΙΚΗ']);
+  assert.doesNotMatch(metadata.tags.join(' '),/μαρέγκας|κέικ καρύδας|φυστικοβούτυρο/i);
+});
