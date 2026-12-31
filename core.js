@@ -3,94 +3,100 @@ export function parseNumericQuantity(input){let s=String(input??'').trim();if(!s
 function formatNumber(n){if(!Number.isFinite(n))return '';const rounded=Math.round(n*10000)/10000;return String(rounded).replace(/\.0+$/,'').replace(/(\.\d*?)0+$/,'$1').replace('.',',')}
 export function scaleQuantity(q,multiplier){const raw=String(q??'').trim();if(!raw)return {value:raw,changed:false};const m=raw.match(/^(\s*)(.*?)(\s+)([a-zA-ZΑ-Ωα-ωάέήίόύώΆΈΉΊΌΎΏμΜ]+)\s*$/u);const numeric=m?m[2].trim():raw,unit=m?m[3]+m[4]:'';const parsed=parseNumericQuantity(numeric);if(!parsed)return {value:raw,changed:false};const fmt=p=>p.kind==='range'?`${formatNumber(p.a.value*multiplier)}–${formatNumber(p.b.value*multiplier)}`:formatNumber(p.value*multiplier);return {value:fmt(parsed)+unit,changed:true}}
 
+function decodeHtmlEntities(value){
+  return String(value??'').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#0?39;|&apos;/gi,"'").replace(/&nbsp;|&#160;/gi,' ').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&#(\d+);/g,(_,n)=>{const code=Number(n);return code>=0&&code<=0x10ffff?String.fromCodePoint(code):''}).replace(/&#x([0-9a-f]+);/gi,(_,n)=>{const code=parseInt(n,16);return code>=0&&code<=0x10ffff?String.fromCodePoint(code):''});
+}
+function jsonLdObjects(source){
+  const found=[];
+  for(const match of String(source??'').matchAll(/<script\b(?=[^>]*\btype\s*=\s*["']application\/ld\+json["'])[^>]*>([\s\S]*?)<\/script\s*>/gi)){
+    const raw=decodeHtmlEntities(match[1]).replace(/^\s*<!--|-->\s*$/g,'').trim();if(!raw)continue;
+    try{found.push(JSON.parse(raw))}catch{try{found.push(JSON.parse(raw.replace(/,\s*([}\]])/g,'$1')))}catch{}}
+  }
+  return found;
+}
+function walkJson(value,visit){
+  if(!value||typeof value!=='object')return;
+  if(Array.isArray(value)){value.forEach(item=>walkJson(item,visit));return}
+  visit(value);Object.values(value).forEach(child=>{if(child&&typeof child==='object')walkJson(child,visit)});
+}
+function imageValue(value){
+  if(typeof value==='string')return value;
+  if(Array.isArray(value)){for(const item of value){const result=imageValue(item);if(result)return result}return ''}
+  if(value&&typeof value==='object')return imageValue(value.url||value.contentUrl||value['@id']||value.image||'');
+  return '';
+}
 export function extractRecipeImageUrl(source){
-  const text=String(source??'');
-  const candidates=[];
+  const text=String(source??''),candidates=[];
   const add=(raw,kind='content',alt='')=>{
-    const value=String(raw??'').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#0?39;/gi,"'").trim();
-    if(!value)return;
+    const value=decodeHtmlEntities(raw).trim();if(!value)return;
     try{
-      const parsed=new URL(value);
-      if(parsed.protocol!=='https:'||parsed.username||parsed.password)return;
+      const parsed=new URL(value);if(parsed.protocol!=='https:'||parsed.username||parsed.password)return;
       const description=(String(alt||'')+' '+parsed.pathname).toLowerCase();
       if(/logo|icon|avatar|sprite|pixel|tracking|advert|facebook|instagram|pinterest|youtube|favicon|placeholder/i.test(description))return;
-      let score=kind==='og'?12:kind==='twitter'?10:kind==='jsonld'?8:kind==='markdown'?6:4;
+      let score=kind==='og'?14:kind==='twitter'?12:kind==='jsonld'?11:kind==='markdown'?8:5;
       if(/recipe|food|dish|meal|krep|crepe|argiro|upload|media|image/i.test(description))score+=3;
       if(/\.(?:jpe?g|png|webp)(?:$|\?)/i.test(value))score+=2;
       candidates.push({url:parsed.href,score,index:candidates.length});
     }catch{}
   };
-  // Jina Reader's standard Markdown image syntax.
-  const markdown=/!\[([^\]]*)\]\(\s*(https?:\/\/[^\s)]+)(?:\s+[^)]*)?\)/gi;
-  for(const match of text.matchAll(markdown))add(match[2],'markdown',match[1]);
-  // Jina's generated-alt image notation: !(Image caption)[https://...]
-  const generated=/!\(([^)]{1,500})\)\[(https?:\/\/[^\]]+)\]/gi;
-  for(const match of text.matchAll(generated))add(match[2],'markdown',match[1]);
-  // Open Graph / Twitter image metadata returned by Reader's HTML mode.
+  for(const match of text.matchAll(/!\[([^\]]*)\]\(\s*(https?:\/\/[^\s)]+)(?:\s+[^)]*)?\)/gi))add(match[2],'markdown',match[1]);
+  for(const match of text.matchAll(/!\(([^)]{1,500})\)\[(https?:\/\/[^\]]+)\]/gi))add(match[2],'markdown',match[1]);
+  for(const object of jsonLdObjects(text))walkJson(object,node=>{
+    const types=Array.isArray(node['@type'])?node['@type']:[node['@type']];
+    if(types.some(type=>/recipe/i.test(String(type||''))))add(imageValue(node.image),'jsonld','recipe image');
+  });
   for(const tag of text.matchAll(/<meta\b[^>]*>/gi)){
-    const html=tag[0];
-    const property=(html.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
-    const content=(html.match(/\bcontent\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
-    const p=property.toLowerCase();
-    if(p==='og:image'||p==='og:image:url')add(content,'og',p);
-    else if(p==='twitter:image'||p==='twitter:image:src')add(content,'twitter',p);
-  }
-  // JSON-LD Recipe.image and normal HTML image elements.
-  for(const match of text.matchAll(/"image"\s*:\s*(?:"(https?:\\?\/\\?\/[^"\\]+)"|\[\s*"(https?:\\?\/\\?\/[^"\\]+)"[\s\S]*?\])/gi)){
-    const raw=match[1]||match[2];if(raw)add(raw.replace(/\\\//g,'/'),'jsonld','recipe image');
+    const html=tag[0],attrs={};
+    for(const attr of html.matchAll(/([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))attrs[attr[1].toLowerCase()]=attr[2]??attr[3]??attr[4]??'';
+    const property=(attrs.property||attrs.name||'').toLowerCase();
+    if(property==='og:image'||property==='og:image:url')add(attrs.content,'og',property);
+    else if(property==='twitter:image'||property==='twitter:image:src')add(attrs.content,'twitter',property);
   }
   for(const tag of text.matchAll(/<img\b[^>]*>/gi)){
-    const html=tag[0];
-    const src=(html.match(/\b(?:src|data-src|data-lazy-src)\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
-    const alt=(html.match(/\balt\s*=\s*["']([^"']*)["']/i)||[])[1]||'';
-    if(src)add(src,'html',alt);
-    const srcset=(html.match(/\bsrcset\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
-    const best=srcset.split(',').map(x=>x.trim().split(/\s+/)[0]).filter(Boolean).pop();
-    if(best)add(best,'html',alt);
+    const html=tag[0],attrs={};
+    for(const attr of html.matchAll(/([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))attrs[attr[1].toLowerCase()]=attr[2]??attr[3]??attr[4]??'';
+    const alt=attrs.alt||'';add(attrs.src||attrs['data-src']||attrs['data-lazy-src'],'html',alt);
+    const srcset=(attrs.srcset||'').split(',').map(x=>x.trim().split(/\s+/)[0]).filter(Boolean);
+    if(srcset.length)add(srcset[srcset.length-1],'html',alt);
   }
-  candidates.sort((a,b)=>b.score-a.score||a.index-b.index);
-  return candidates[0]?.url||'';
+  candidates.sort((a,b)=>b.score-a.score||a.index-b.index);return candidates[0]?.url||'';
 }
-
 export function extractRecipeMetadataFromHtml(html){
   const source=String(html??'');
-  const cleanText=value=>String(value??'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,'\n').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/\s+/g,' ').trim();
   const isoDuration=value=>{
     const v=String(value??'').trim();
-    const m=v.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i);
+    const m=v.match(/^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i);
     if(!m)return v;
-    const parts=[];if(m[1])parts.push(`${m[1]} ημέρες`);if(m[2])parts.push(`${m[2]} ώρες`);if(m[3])parts.push(`${m[3]} λεπτά`);if(m[4])parts.push(`${m[4]} δευτερόλεπτα`);return parts.join(' ')||v;
+    const parts=[];if(m[1])parts.push(m[1]+' ημέρες');if(m[2])parts.push(m[2]+' ώρες');if(m[3])parts.push(m[3]+' λεπτά');if(m[4]&&Number(m[4]))parts.push(m[4]+' δευτερόλεπτα');
+    return parts.join(' ')||v;
   };
-  const result={yield:'',prepTime:'',cookTime:''};
-  const visit=value=>{
-    if(!value||typeof value!=='object')return;
-    if(Array.isArray(value)){value.forEach(visit);return;}
-    const types=Array.isArray(value['@type'])?value['@type']:[value['@type']];
-    if(types.some(type=>String(type).toLowerCase()==='recipe')){
-      const y=value.recipeYield;
-      result.yield=Array.isArray(y)?y.join(', '):String(y??'').trim();
-      result.prepTime=isoDuration(value.prepTime);
-      result.cookTime=isoDuration(value.cookTime);
-    }
-    Object.values(value).forEach(child=>{if(child&&typeof child==='object')visit(child)});
-  };
-  for(const match of source.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
-    try{visit(JSON.parse(match[1].replace(/^\s*<!--|-->\s*$/g,'')))}catch{}
+  const stringify=value=>Array.isArray(value)?value.map(stringify).filter(Boolean).join(', '):value&&typeof value==='object'?String(value.name||value.value||''):String(value??'').trim();
+  const result={yield:'',prepTime:'',cookTime:''},recipes=[];
+  for(const root of jsonLdObjects(source))walkJson(root,node=>{
+    const types=Array.isArray(node['@type'])?node['@type']:[node['@type']];
+    if(types.some(type=>/recipe/i.test(String(type||''))))recipes.push(node);
+  });
+  for(const recipe of recipes){
+    if(!result.yield)result.yield=stringify(recipe.recipeYield);
+    if(!result.prepTime&&recipe.prepTime)result.prepTime=isoDuration(recipe.prepTime);
+    if(!result.cookTime&&recipe.cookTime)result.cookTime=isoDuration(recipe.cookTime);
   }
-  if(result.yield||result.prepTime||result.cookTime)return result;
-  // Fallback for recipe pages that render the metadata visibly but omit Recipe JSON-LD.
-  const text=cleanText(source).replace(/\s+/g,' ');
-  const yieldMatch=text.match(/(\d+(?:[.,]\d+)?\s*(?:τεμάχια|τεμαχιο|μερίδες|μερίδα|servings?|pieces?))/i);
-  if(yieldMatch)result.yield=yieldMatch[1];
-  if(yieldMatch){
-    const tail=text.slice(yieldMatch.index+yieldMatch[0].length, yieldMatch.index+yieldMatch[0].length+180);
-    const durations=[...tail.matchAll(/(\d+(?:[.,]\d+)?\s*(?:λεπτά|λεπτό|minutes?|mins?|ώρες?|hours?|hrs?))/gi)].map(m=>m[1]);
-    if(durations[0])result.prepTime=durations[0];
-    if(durations[1])result.cookTime=durations[1];
+  if(result.yield&&result.prepTime&&result.cookTime)return result;
+  const visible=decodeHtmlEntities(source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,' ').replace(/<[^>]+>/g,'\n')).replace(/\r/g,'\n').split('\n').map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const allText=visible.join(' '),yieldPattern=/\b(\d+(?:[.,]\d+)?\s*(?:τεμάχια|τεμαχιο|μερίδες|μερίδα|servings?|pieces?|portions?|porções|personas))\b/i;
+  if(!result.yield){const match=allText.match(yieldPattern);if(match)result.yield=match[1]}
+  const duration=/(\d+(?:[.,]\d+)?\s*(?:λεπτά|λεπτό|λεπτα|minutes?|mins?|min\b|ώρες?|ώρα|hours?|hrs?|h\b))/i;
+  for(const line of visible){
+    if(!result.prepTime&&/(?:prep(?:aration)?(?:\s*time)?|χρόνος\s+προετοιμασίας|προετοιμασία)\s*[:\-]?\s*/i.test(line)){const match=line.match(duration);if(match)result.prepTime=match[1]}
+    if(!result.cookTime&&/(?:cook(?:ing)?(?:\s*time)?|χρόνος\s+(?:μαγειρέματος|ψησίματος)|μαγείρεμα|ψήσιμο)\s*[:\-]?\s*/i.test(line)){const match=line.match(duration);if(match)result.cookTime=match[1]}
+  }
+  if(result.yield&&(!result.prepTime||!result.cookTime)){
+    const index=visible.findIndex(line=>yieldPattern.test(line)),following=index>=0?visible.slice(index+1,index+10):[];
+    const values=following.map(line=>line.match(duration)?.[1]).filter(Boolean);
+    if(!result.prepTime&&values[0])result.prepTime=values[0];if(!result.cookTime&&values[1])result.cookTime=values[1];
   }
   return result;
 }
-
 export function normalizeRecipe(r,allergens=[],idFactory=()=>crypto.randomUUID()){const stamp=Number(r.updated)||Date.now();return {id:typeof r.id==='string'&&r.id.length<100?r.id:idFactory(),name:String(r.name||'').trim(),category:String(r.category||''),cuisine:String(r.cuisine||''),yield:String(r.yield||''),prepTime:String(r.prepTime||''),cookTime:String(r.cookTime||r.time||''),restTime:String(r.restTime||''),description:String(r.description||''),ingredients:Array.isArray(r.ingredients)?r.ingredients.filter(x=>x&&typeof x==='object').map(x=>({name:String(x.name||''),quantity:String(x.quantity??''),unit:String(x.unit||'')})):[],steps:String(r.steps||''),tags:Array.isArray(r.tags)?r.tags.map(String):[],allergens:Array.isArray(r.allergens)?r.allergens.filter(x=>allergens.some(a=>a[0]===x)):[],storage:String(r.storage||''),source:String(r.source||''),photo:typeof r.photo==='string'&&r.photo.length<7_000_000&&(/^https:\/\//i.test(r.photo)||/^data:image\/(png|jpeg|webp);base64,/.test(r.photo))?r.photo:'',favorite:Boolean(r.favorite),created:Number(r.created)||stamp,updated:stamp,revision:Number(r.revision)||1,deletedAt:r.deletedAt?Number(r.deletedAt):null,relatedRecipeIds:Array.isArray(r.relatedRecipeIds)?r.relatedRecipeIds.filter(x=>typeof x==='string'):[]}}
 
 export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
