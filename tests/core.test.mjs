@@ -221,7 +221,7 @@ test('recipe HTML visible metadata fallback ignores total duration and reads yie
 
 test('JSON-LD recipe metadata supports @graph and nested image objects',()=>{
   const html='<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},{"@type":"Recipe","name":"Soup","recipeYield":["4 portions"],"prepTime":"PT20M","cookTime":"PT1H","image":{"@type":"ImageObject","url":"https://cdn.example.com/soup.webp"}}]}</script>';
-  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'4 portions',prepTime:'20 λεπτά',cookTime:'1 ώρες'});
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'4 portions',prepTime:'20 λεπτά',cookTime:'1 ώρα'});
   assert.equal(extractRecipeImageUrl(html),'https://cdn.example.com/soup.webp');
 });
 
