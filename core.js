@@ -83,7 +83,7 @@ export function extractRecipeMetadataFromHtml(html){
   }
   if(result.yield&&result.prepTime&&result.cookTime)return result;
   const visible=decodeHtmlEntities(source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,' ').replace(/<[^>]+>/g,'\n')).replace(/\r/g,'\n').split('\n').map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean);
-  const allText=visible.join(' '),yieldPattern=/\b(\d+(?:[.,]\d+)?\s*(?:τεμάχια|τεμαχιο|μερίδες|μερίδα|servings?|pieces?|portions?|porções|personas))\b/i;
+  const allText=visible.join(' '),yieldPattern=/(?:^|[^\p{L}\p{N}_])(\d+(?:[.,]\d+)?\s*(?:τεμάχια|τεμαχιο|μερίδες|μερίδα|servings?|pieces?|portions?|porções|personas))(?![\p{L}\p{N}_])/iu;
   if(!result.yield){const match=allText.match(yieldPattern);if(match)result.yield=match[1]}
   const duration=/(\d+(?:[.,]\d+)?\s*(?:λεπτά|λεπτό|λεπτα|minutes?|mins?|min\b|ώρες?|ώρα|hours?|hrs?|h\b))/i;
   for(const line of visible){
