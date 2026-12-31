@@ -67,7 +67,7 @@ export function extractRecipeMetadataFromHtml(html){
     const v=String(value??'').trim();
     const m=v.match(/^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i);
     if(!m)return v;
-    const parts=[];if(m[1])parts.push(m[1]+' ημέρες');if(m[2])parts.push(m[2]+' ώρες');if(m[3])parts.push(m[3]+' λεπτά');if(m[4]&&Number(m[4]))parts.push(m[4]+' δευτερόλεπτα');
+    const parts=[];if(m[1])parts.push(m[1]+(Number(m[1])===1?' ημέρα':' ημέρες'));if(m[2])parts.push(m[2]+(Number(m[2])===1?' ώρα':' ώρες'));if(m[3])parts.push(m[3]+(Number(m[3])===1?' λεπτό':' λεπτά'));if(m[4]&&Number(m[4]))parts.push(m[4]+(Number(m[4])===1?' δευτερόλεπτο':' δευτερόλεπτα'));
     return parts.join(' ')||v;
   };
   const stringify=value=>Array.isArray(value)?value.map(stringify).filter(Boolean).join(', '):value&&typeof value==='object'?String(value.name||value.value||''):String(value??'').trim();
