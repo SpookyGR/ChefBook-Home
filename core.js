@@ -115,7 +115,7 @@ export function extractRecipeMetadataFromHtml(html){
     for(let i=from+1;i<Math.min(visible.length,from+24);i++){
       const value=visible[i].replace(/^[-•*▪]\s*/,'').trim();
       if(!value)continue;
-      if(/^(επικοινωνια|ταυτοτητα|οροι χρησης|πολιτικη απορρητου|cookies|μελος)$/i.test(normalize(value))||/^©/.test(value))break;
+      if(/^(επικοινωνια|ταυτοτητα|οροι χρησης|πολιτικη απορρητου|cookies|μελος|μαγειρεψε ακομα|σχετικες συνταγες|παρομοιες συνταγες|related recipes|you may also like|images|εικονες)$/i.test(normalize(value))||/^©/.test(value))break;
       if(/^(υλικα|εκτελεση|video|tips|σχετικο αρθρο)$/i.test(normalize(value)))break;
       if(value.length>70||/https?:\/\//i.test(value))continue;
       result.tags.push(value);
@@ -153,7 +153,7 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     if(n==='tags'||n==='ετικετες')return 'tags';
     if(n==='video'||n.startsWith('video '))return 'video';
     if(n.startsWith('εξοπλισμος'))return 'equipment';
-    if(n.startsWith('σχετικο αρθρο'))return 'related';
+    if(n.startsWith('σχετικο αρθρο')||n.startsWith('μαγειρεψε ακομα')||n.startsWith('σχετικες συνταγες')||n.startsWith('παρομοιες συνταγες')||n.startsWith('related recipes')||n.startsWith('you may also like'))return 'related';
     if(n.startsWith('αποθηκευση')||n.startsWith('διατηρηση'))return 'storage';
     return '';
   };
