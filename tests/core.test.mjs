@@ -217,3 +217,22 @@ test('recipe HTML visible metadata fallback ignores total duration and reads yie
   const html='<html><body><h1>Κρέπες</h1><p>Εύκολη</p><p>0:25</p><h2>10 τεμάχια</h2><h2>15 λεπτά</h2><h2>10 λεπτά</h2></body></html>';
   assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'10 τεμάχια',prepTime:'15 λεπτά',cookTime:'10 λεπτά'});
 });
+
+
+test('JSON-LD recipe metadata supports @graph and nested image objects',()=>{
+  const html='<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},{"@type":"Recipe","name":"Soup","recipeYield":["4 portions"],"prepTime":"PT20M","cookTime":"PT1H","image":{"@type":"ImageObject","url":"https://cdn.example.com/soup.webp"}}]}</script>';
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'4 portions',prepTime:'20 λεπτά',cookTime:'1 ώρες'});
+  assert.equal(extractRecipeImageUrl(html),'https://cdn.example.com/soup.webp');
+});
+
+test('metadata fallback reads explicitly labelled English and Greek times',()=>{
+  const html='<div>Yield: 6 servings</div><div>Prep time: 12 min</div><div>Cooking time: 35 minutes</div>';
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'6 servings',prepTime:'12 min',cookTime:'35 minutes'});
+  const greek='<div>Μερίδες: 4 μερίδες</div><div>Προετοιμασία: 15 λεπτά</div><div>Ψήσιμο: 25 λεπτά</div>';
+  assert.deepEqual(extractRecipeMetadataFromHtml(greek),{yield:'4 μερίδες',prepTime:'15 λεπτά',cookTime:'25 λεπτά'});
+});
+
+test('metadata fallback does not mistake total time for prep and cook',()=>{
+  const html='<div>Total time: 45 minutes</div><div>Serves 4</div>';
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'',prepTime:'',cookTime:''});
+});
