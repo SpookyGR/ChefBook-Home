@@ -210,29 +210,48 @@ test('tag parser stops on Images even when the marker shares a line and rejects 
 
 test('recipe HTML JSON-LD metadata extracts yield and separate preparation and cooking durations',()=>{
   const html=`<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Κρέπες","recipeYield":"10 τεμάχια","prepTime":"PT15M","cookTime":"PT10M","totalTime":"PT25M"}</script>`;
-  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'10 τεμάχια',prepTime:'15 λεπτά',cookTime:'10 λεπτά'});
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'10 τεμάχια',prepTime:'15 λεπτά',cookTime:'10 λεπτά',description:'',category:'',cuisine:'',tags:[]});
 });
 
 test('recipe HTML visible metadata fallback ignores total duration and reads yield followed by prep and cook',()=>{
   const html='<html><body><h1>Κρέπες</h1><p>Εύκολη</p><p>0:25</p><h2>10 τεμάχια</h2><h2>15 λεπτά</h2><h2>10 λεπτά</h2></body></html>';
-  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'10 τεμάχια',prepTime:'15 λεπτά',cookTime:'10 λεπτά'});
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'10 τεμάχια',prepTime:'15 λεπτά',cookTime:'10 λεπτά',description:'',category:'',cuisine:'',tags:[]});
 });
 
 
 test('JSON-LD recipe metadata supports @graph and nested image objects',()=>{
   const html='<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},{"@type":"Recipe","name":"Soup","recipeYield":["4 portions"],"prepTime":"PT20M","cookTime":"PT1H","image":{"@type":"ImageObject","url":"https://cdn.example.com/soup.webp"}}]}</script>';
-  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'4 portions',prepTime:'20 λεπτά',cookTime:'1 ώρα'});
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'4 portions',prepTime:'20 λεπτά',cookTime:'1 ώρα',description:'',category:'',cuisine:'',tags:[]});
   assert.equal(extractRecipeImageUrl(html),'https://cdn.example.com/soup.webp');
 });
 
 test('metadata fallback reads explicitly labelled English and Greek times',()=>{
   const html='<div>Yield: 6 servings</div><div>Prep time: 12 min</div><div>Cooking time: 35 minutes</div>';
-  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'6 servings',prepTime:'12 min',cookTime:'35 minutes'});
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'6 servings',prepTime:'12 min',cookTime:'35 minutes',description:'',category:'',cuisine:'',tags:[]});
   const greek='<div>Μερίδες: 4 μερίδες</div><div>Προετοιμασία: 15 λεπτά</div><div>Ψήσιμο: 25 λεπτά</div>';
-  assert.deepEqual(extractRecipeMetadataFromHtml(greek),{yield:'4 μερίδες',prepTime:'15 λεπτά',cookTime:'25 λεπτά'});
+  assert.deepEqual(extractRecipeMetadataFromHtml(greek),{yield:'4 μερίδες',prepTime:'15 λεπτά',cookTime:'25 λεπτά',description:'',category:'',cuisine:'',tags:[]});
 });
 
 test('metadata fallback does not mistake total time for prep and cook',()=>{
   const html='<div>Total time: 45 minutes</div><div>Serves 4</div>';
-  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'',prepTime:'',cookTime:''});
+  assert.deepEqual(extractRecipeMetadataFromHtml(html),{yield:'',prepTime:'',cookTime:'',description:'',category:'',cuisine:'',tags:[]});
+});
+
+
+test('Argiro HTML metadata extracts the real description and TAGS taxonomy',()=>{
+  const html='<html><head><meta name="description" content="Με λίγα υλικά και χωρίς κόπο, φτιάξτε τις πιο λαχταριστές κρέπες στο λεπτό."></head><body><h1>Κρέπες</h1><p>Εύκολη</p><p>0:25</p><h2>10 τεμάχια</h2><h2>15 λεπτά</h2><h2>10 λεπτά</h2><h2>Υλικά</h2><h2>TAGS</h2><a>ΓΛΥΚΑ</a><a>ΑΛΕΥΡΙ</a><a>BRUNCH</a><a>LOW BUDGET</a><a>ΠΡΩΙΝΟ</a><a>ΣΥΝΤΑΓΕΣ ΓΙΑ ΠΑΙΔΙΑ</a><a>ΓΑΛΛΙΚΗ</a><h2>Επικοινωνία</h2></body></html>';
+  const metadata=extractRecipeMetadataFromHtml(html);
+  assert.equal(metadata.description,'Με λίγα υλικά και χωρίς κόπο, φτιάξτε τις πιο λαχταριστές κρέπες στο λεπτό.');
+  assert.equal(metadata.category,'ΓΛΥΚΑ');
+  assert.equal(metadata.cuisine,'ΓΑΛΛΙΚΗ');
+  assert.deepEqual(metadata.tags,['ΓΛΥΚΑ','ΑΛΕΥΡΙ','BRUNCH','LOW BUDGET','ΠΡΩΙΝΟ','ΣΥΝΤΑΓΕΣ ΓΙΑ ΠΑΙΔΙΑ','ΓΑΛΛΙΚΗ']);
+});
+
+test('JSON-LD recipe metadata includes description, category, cuisine and keywords',()=>{
+  const html='<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Κρέπες","description":"Μια σύντομη περιγραφή.","recipeCategory":"Γλυκά","recipeCuisine":"Γαλλική","keywords":"Αλεύρι, Brunch, Πρωινό"}</script>';
+  const metadata=extractRecipeMetadataFromHtml(html);
+  assert.equal(metadata.description,'Μια σύντομη περιγραφή.');
+  assert.equal(metadata.category,'Γλυκά');
+  assert.equal(metadata.cuisine,'Γαλλική');
+  assert.deepEqual(metadata.tags,['Αλεύρι','Brunch','Πρωινό']);
 });

@@ -203,6 +203,10 @@ async function runAI(){
     if(source.metadata?.yield)r.yield=source.metadata.yield;
     if(source.metadata?.prepTime)r.prepTime=source.metadata.prepTime;
     if(source.metadata?.cookTime)r.cookTime=source.metadata.cookTime;
+    if(source.metadata?.description)r.description=source.metadata.description;
+    if(source.metadata?.category)r.category=source.metadata.category;
+    if(source.metadata?.cuisine)r.cuisine=source.metadata.cuisine;
+    if(Array.isArray(source.metadata?.tags)&&source.metadata.tags.length){const taxonomy=[source.metadata.category,source.metadata.cuisine].filter(Boolean).map(normalizeText);r.tags=[...new Map([...r.tags,...source.metadata.tags].filter(tag=>!taxonomy.includes(normalizeText(tag))).map(tag=>[normalizeText(tag),tag])).values()];}
     r.photo=source.imageDataUrl||source.imageUrl||'';
     r.photoStorage=source.imageEmbedded?'embedded':(source.imageUrl?'external':'none');
     if(!r.name&&!r.ingredients.length&&!r.steps)throw new Error('NO_TEXT');

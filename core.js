@@ -71,7 +71,7 @@ export function extractRecipeMetadataFromHtml(html){
     return parts.join(' ')||v;
   };
   const stringify=value=>Array.isArray(value)?value.map(stringify).filter(Boolean).join(', '):value&&typeof value==='object'?String(value.name||value.value||''):String(value??'').trim();
-  const result={yield:'',prepTime:'',cookTime:''},recipes=[];
+  const result={yield:'',prepTime:'',cookTime:'',description:'',category:'',cuisine:'',tags:[]},recipes=[];
   for(const root of jsonLdObjects(source))walkJson(root,node=>{
     const types=Array.isArray(node['@type'])?node['@type']:[node['@type']];
     if(types.some(type=>/recipe/i.test(String(type||''))))recipes.push(node);
@@ -80,8 +80,21 @@ export function extractRecipeMetadataFromHtml(html){
     if(!result.yield)result.yield=stringify(recipe.recipeYield);
     if(!result.prepTime&&recipe.prepTime)result.prepTime=isoDuration(recipe.prepTime);
     if(!result.cookTime&&recipe.cookTime)result.cookTime=isoDuration(recipe.cookTime);
+    if(!result.description)result.description=stringify(recipe.description);
+    if(!result.category)result.category=stringify(recipe.recipeCategory);
+    if(!result.cuisine)result.cuisine=stringify(recipe.recipeCuisine);
+    if(recipe.keywords){
+      const values=stringify(recipe.keywords).split(/[,;|]/).map(x=>x.trim()).filter(Boolean);
+      result.tags.push(...values);
+    }
   }
-  if(result.yield&&result.prepTime&&result.cookTime)return result;
+  // Prefer the page's actual description metadata over arbitrary page text.
+  for(const tag of source.matchAll(/<meta\b[^>]*>/gi)){
+    const attrs={};
+    for(const attr of tag[0].matchAll(/([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g))attrs[attr[1].toLowerCase()]=attr[2]??attr[3]??attr[4]??'';
+    const key=(attrs.name||attrs.property||'').toLowerCase();
+    if(!result.description&&['description','og:description','twitter:description'].includes(key))result.description=decodeHtmlEntities(attrs.content||'').trim();
+  }
   const visible=decodeHtmlEntities(source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,' ').replace(/<[^>]+>/g,'\n')).replace(/\r/g,'\n').split('\n').map(line=>line.replace(/\s+/g,' ').trim()).filter(Boolean);
   const allText=visible.join(' '),yieldPattern=/(?:^|[^\p{L}\p{N}_])(\d+(?:[.,]\d+)?\s*(?:τεμάχια|τεμαχιο|μερίδες|μερίδα|servings?|pieces?|portions?|porções|personas))(?![\p{L}\p{N}_])/iu;
   if(!result.yield){const match=allText.match(yieldPattern);if(match)result.yield=match[1]}
@@ -95,8 +108,26 @@ export function extractRecipeMetadataFromHtml(html){
     const values=following.map(line=>line.match(duration)?.[1]).filter(Boolean);
     if(!result.prepTime&&values[0])result.prepTime=values[0];if(!result.cookTime&&values[1])result.cookTime=values[1];
   }
+  // Argiro and similar sites expose taxonomy links in a dedicated TAGS block.
+  const tagIndexes=visible.map((line,index)=>/^tags$/i.test(line)?index:-1).filter(index=>index>=0);
+  if(tagIndexes.length){
+    const from=tagIndexes[tagIndexes.length-1];
+    for(let i=from+1;i<Math.min(visible.length,from+24);i++){
+      const value=visible[i].replace(/^[-•*▪]\s*/,'').trim();
+      if(!value)continue;
+      if(/^(επικοινωνια|ταυτοτητα|οροι χρησης|πολιτικη απορρητου|cookies|μελος)$/i.test(normalize(value))||/^©/.test(value))break;
+      if(/^(υλικα|εκτελεση|video|tips|σχετικο αρθρο)$/i.test(normalize(value)))break;
+      if(value.length>70||/https?:\/\//i.test(value))continue;
+      result.tags.push(value);
+    }
+  }
+  result.tags=[...new Map(result.tags.map(tag=>[normalize(tag),tag])).values()];
+  const tagKey=value=>normalize(value);
+  if(!result.category)result.category=result.tags.find(tag=>['γλυκα','γλυκο','ορεκτικα','κυριως γευματα','σαλατες','σουπες','σνακ','brunch','πρωινο'].includes(tagKey(tag)))||'';
+  if(!result.cuisine)result.cuisine=result.tags.find(tag=>['γαλλικη','ελληνικη','ιταλικη','ασιατικη','ινδικη','ισπανικη','λιβανεζικη','μαροκινη','αμερικανικη','μεξικανικη'].includes(tagKey(tag)))||'';
   return result;
 }
+
 export function normalizeRecipe(r,allergens=[],idFactory=()=>crypto.randomUUID()){const stamp=Number(r.updated)||Date.now();return {id:typeof r.id==='string'&&r.id.length<100?r.id:idFactory(),name:String(r.name||'').trim(),category:String(r.category||''),cuisine:String(r.cuisine||''),yield:String(r.yield||''),prepTime:String(r.prepTime||''),cookTime:String(r.cookTime||r.time||''),restTime:String(r.restTime||''),description:String(r.description||''),ingredients:Array.isArray(r.ingredients)?r.ingredients.filter(x=>x&&typeof x==='object').map(x=>({name:String(x.name||''),quantity:String(x.quantity??''),unit:String(x.unit||'')})):[],steps:String(r.steps||''),tags:Array.isArray(r.tags)?r.tags.map(String):[],allergens:Array.isArray(r.allergens)?r.allergens.filter(x=>allergens.some(a=>a[0]===x)):[],storage:String(r.storage||''),source:String(r.source||''),photo:typeof r.photo==='string'&&r.photo.length<7_000_000&&(/^https:\/\//i.test(r.photo)||/^data:image\/(png|jpeg|webp);base64,/.test(r.photo))?r.photo:'',favorite:Boolean(r.favorite),created:Number(r.created)||stamp,updated:stamp,revision:Number(r.revision)||1,deletedAt:r.deletedAt?Number(r.deletedAt):null,relatedRecipeIds:Array.isArray(r.relatedRecipeIds)?r.relatedRecipeIds.filter(x=>typeof x==='string'):[]}}
 
 export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
