@@ -149,7 +149,7 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     if(n.startsWith('εκτελεση')||n.startsWith('μεθοδος')||n.startsWith('οδηγιες')||/^(method|instructions?)\b/i.test(n))return 'method';
     if(n.startsWith('για το ψησιμο'))return 'cooking';
     if(n.startsWith('για το σερβιρισμα')||n.startsWith('για το σερβισμα')||n==='σερβιρισμα'||n==='σερβισμα')return 'serving';
-    if(n==='tips'||n.startsWith('tips ')||n.startsWith('συμβουλες'))return 'tips';
+    if(n==='tips'||n.startsWith('tips ')||n==='tip'||n.startsWith('tip ')||n.startsWith('συμβουλες'))return 'tips';
     if(n==='tags'||n==='ετικετες')return 'tags';
     if(n==='video'||n.startsWith('video '))return 'video';
     if(n.startsWith('εξοπλισμος'))return 'equipment';
@@ -198,14 +198,15 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
   const structuredSource=contentIndex>=0||explicitIngredient>=0;
   const ingredientLines=lines.slice(ingredientStart,ingredientEnd);
   const quantityPattern=/^((?:\d+\s*)?[½¼¾⅓⅔⅛⅜⅝⅞]|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?|λίγο|λίγη|λίγα|λίγες|όσο χρειάζεται)\s*(.*)$/i;
-  const unitPattern=/^(kg|g|gr|γρ\.?|κιλά|κιλο|ml|l|lt|λίτρα|λίτρο|τεμ\.?|τμχ|pcs?|φλ\.?|φλιτζάνια?|κ\.?\s*σ\.?|κ\.?\s*γ\.?|κουταλι(?:ά|ες)|πρέζα|πρέζες)\s*(.*)$/i;
+  const unitPattern=/^(kg|g|gr|γρ\.?|κιλά|κιλο|ml|l|lt|λίτρα|λίτρο|τεμ\.?|τμχ|pcs?|σκ\.?|σκελί(?:δα|δες)?|κλων(?:άρι|άρια)|φλ\.?|φλιτζάνια?|κ\.?\s*σ\.?|κ\.?\s*γ\.?|κουταλι(?:ά|ες)|πρέζα|πρέζες)\s*(.*)$/i;
   const ingredients=[];
-  let cookingContext=false;
+  let cookingContext=false,ingredientGroup='';
   const amountParts=line=>{
     const clean=normalizeLine(line).replace(/^[-•*▪]\s*/,'').trim();
-    const m=clean.match(quantityPattern);if(!m)return null;
-    const quantity=m[1].replace(/\s+/g,' ').trim();let rest=m[2].trim(),unit='';
-    const u=rest.match(unitPattern);if(u){unit=u[1].replace(/\s+/g,' ').trim();rest=u[2].trim()}
+    const m=clean.match(quantityPattern);
+    let quantity='',rest=clean;
+    if(m){quantity=m[1].replace(/\s+/g,' ').trim();rest=m[2].trim();}
+    let unit='';const u=rest.match(unitPattern);if(u){unit=u[1].replace(/\s+/g,' ').trim();rest=u[2].trim();}
     return {quantity,unit,name:rest};
   };
   for(let i=0;i<ingredientLines.length;i++){
@@ -214,9 +215,11 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     if(kind(item)==='cooking'){cookingContext=true;continue;}
     if(/^#+\s*$/.test(item.raw))continue;
     const candidate=line.replace(/^[-•*▪]\s*/,'').trim();
+    if(/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(candidate))){ingredientGroup=candidate;continue;}
     if(!structuredSource&&!/^[-•*▪]/.test(item.raw))continue;
     let parts=amountParts(candidate);
     if(!parts)continue;
+    if(!parts.quantity&&!/^[-•*▪]/.test(item.raw))continue;
     if(!parts.name){
       let next=i+1;
       while(next<ingredientLines.length&&(!ingredientLines[next].text||/^\[?input\]?$/i.test(ingredientLines[next].text)))next++;
@@ -227,6 +230,7 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     }
     if(parts.name){
       let name=parts.name.replace(/\s+/g,' ').trim();
+      if(ingredientGroup)name=`${ingredientGroup} — ${name}`;
       if(cookingContext&&!/ψήσιμο/i.test(name))name+=' (για το ψήσιμο)';
       ingredients.push({quantity:parts.quantity,unit:parts.unit,name});
     }
