@@ -267,6 +267,54 @@ test('Argiro HTML tag extraction stops before cook-more and related recipe cards
 });
 
 
+test('Akis page layout separates top execution time, ingredients, equipment and method sections',()=>{
+  const source=`Title: Χοιρινό με πιλάφι στον φούρνο και σάλτσα μουστάρδας
+URL Source: https://akispetretzikis.com/recipe/choirino-me-pilafi-ston-fourno-kai-saltsa-moustardas
+Εκτέλεση
+60’
+8-10
+Markdown Content:
+## Υλικά
+Για το χοιρινό
+* [Input]2.200 γρ. χοιρινό λαιμό
+* [Input]1 σκ. σκόρδο
+* [Input]3 λίτρα νερό, κρύο
+* [Input]αλάτι
+Για το πιλάφι
+* [Input]350 γρ. ρύζι καρολίνα
+* [Input]1-2 κλ. θυμάρι
+Για τη σάλτσα μουστάρδας
+* [Input]1½ κ.σ. μουστάρδα
+Για το σερβίρισμα
+* [Input]φρεσκοτριμμένο πιπέρι
+## Διατροφικός Πίνακας
+Θερμίδες
+## Εξοπλισμός
+Μεγάλη κατσαρόλα
+Ταψί
+Για το χοιρινό
+* Καθαρίζουμε το σκόρδο και το αφήνουμε στην άκρη.
+* Βάζουμε το κρέας στην κατσαρόλα.
+Για το πιλάφι
+* Βράζουμε το ρύζι.
+Για τη σάλτσα μουστάρδας
+* Ανακατεύουμε τη μουστάρδα.
+Για το σερβίρισμα
+* Κόβουμε το κρέας και σερβίρουμε.
+Χρόνος εκτέλεσης | 60
+Μερίδες | 8-10
+Δυσκολία | Μεσαία`;
+  const recipe=parseRecipeText(source,'akis-url');
+  assert.equal(recipe.ingredients.length,8);
+  assert.deepEqual(recipe.ingredients[0],{quantity:'2.200',unit:'γρ.',name:'Για το χοιρινό — χοιρινό λαιμό'});
+  assert.deepEqual(recipe.ingredients[3],{quantity:'',unit:'',name:'Για το χοιρινό — αλάτι'});
+  assert.deepEqual(recipe.ingredients[5],{quantity:'1-2',unit:'κλ.',name:'Για το πιλάφι — θυμάρι'});
+  assert.equal(recipe.steps.split('\\n').length,5);
+  assert.match(recipe.steps,/Καθαρίζουμε το σκόρδο/);
+  assert.match(recipe.steps,/Ανακατεύουμε τη μουστάρδα/);
+  assert.doesNotMatch(recipe.steps,/60’|Μεγάλη κατσαρόλα|Θερμίδες|Για το χοιρινό/);
+});
+
 test('Akis-style recipe import keeps unquantified ingredients, subgroup context and clean numbered method steps',()=>{
   const source=`Title: Χοιρινό με πιλάφι στον φούρνο και σάλτσα μουστάρδας
 
