@@ -177,7 +177,7 @@ async function extractUrlText(rawUrl){
       const htmlController=new AbortController();
       const htmlTimer=setTimeout(()=>htmlController.abort(),18000);
       try{
-        const htmlResponse=await fetch('https://r.jina.ai/'+parsed.href,{signal:htmlController.signal,headers:{'Accept':'text/html','X-Respond-With':'html','X-No-Cache':'true'}});
+        const htmlResponse=await fetch('https://r.jina.ai/'+parsed.href,{signal:htmlController.signal,headers:{'Accept':'text/plain','X-Respond-With':'html','X-No-Cache':'true'}});
         if(htmlResponse.ok){
           const html=(await htmlResponse.text()).slice(0,5000000);
           metadata=extractRecipeMetadataFromHtml(html);
