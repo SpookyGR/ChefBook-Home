@@ -265,3 +265,47 @@ test('Argiro HTML tag extraction stops before cook-more and related recipe cards
   assert.deepEqual(metadata.tags,['ΑΛΕΥΡΙ','BRUNCH','LOW BUDGET','ΠΡΩΙΝΟ','ΣΥΝΤΑΓΕΣ ΓΙΑ ΠΑΙΔΙΑ','ΓΑΛΛΙΚΗ']);
   assert.doesNotMatch(metadata.tags.join(' '),/μαρέγκας|κέικ καρύδας|φυστικοβούτυρο/i);
 });
+
+
+test('Akis-style recipe import keeps unquantified ingredients, subgroup context and clean numbered method steps',()=>{
+  const source=`Title: Χοιρινό με πιλάφι στον φούρνο και σάλτσα μουστάρδας
+
+URL Source: https://akispetretzikis.com/recipe/choirino-me-pilafi-ston-fourno-kai-saltsa-moustardas
+
+Markdown Content:
+Για το χοιρινό
+- 2.200 γρ. χοιρινό λαιμό
+- 1 σκ. σκόρδο
+- αλάτι
+- πιπέρι
+
+Για το πιλάφι
+- 500 γρ. ρύζι
+- 1 κ.σ. ελαιόλαδο
+
+Για τη σάλτσα μουστάρδας
+- 2 κ.σ. μουστάρδα
+
+Μέθοδος εκτέλεσης
+Για το χοιρινό
+- Προθερμαίνουμε τον φούρνο.
+- Βάζουμε το κρέας στο ταψί.
+Για το πιλάφι
+- Βράζουμε το ρύζι.
+- Το αφήνουμε να ξεκουραστεί.
+Για τη σάλτσα μουστάρδας
+- Ανακατεύουμε τη μουστάρδα.
+
+TIP
+- Σερβίρουμε αμέσως.`;
+  const recipe=parseRecipeText(source,'akis-url');
+  assert.equal(recipe.ingredients.length,7);
+  assert.deepEqual(recipe.ingredients[0],{quantity:'2.200',unit:'γρ.',name:'Για το χοιρινό — χοιρινό λαιμό'});
+  assert.deepEqual(recipe.ingredients[1],{quantity:'1',unit:'σκ.',name:'Για το χοιρινό — σκόρδο'});
+  assert.deepEqual(recipe.ingredients[2],{quantity:'',unit:'',name:'Για το χοιρινό — αλάτι'});
+  assert.deepEqual(recipe.ingredients[3],{quantity:'',unit:'',name:'Για το χοιρινό — πιπέρι'});
+  assert.equal(recipe.steps.split('\\n').length,5);
+  assert.match(recipe.steps,/Προθερμαίνουμε/);
+  assert.match(recipe.steps,/Ανακατεύουμε τη μουστάρδα/);
+  assert.doesNotMatch(recipe.steps,/Για το χοιρινό|Σερβίρουμε αμέσως|TIP/);
+});
