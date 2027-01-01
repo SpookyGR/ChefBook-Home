@@ -4,6 +4,8 @@ import { normalize, parseNumericQuantity, scaleQuantity, validateBackup, normali
 const allergens=[['gluten'],['milk']];
 const id=()=> 'generated-id';
 
+test('recipe normalization preserves multiple categories and personal list memberships',()=>{const r=normalizeRecipe({id:'multi',name:'Soup',category:'Σούπες',categories:['Σούπες','Ορεκτικά','Σούπες'],listIds:['weekly','favorites','weekly']},allergens,id);assert.deepEqual(r.categories,['Σούπες','Ορεκτικά']);assert.deepEqual(r.listIds,['weekly','favorites']);assert.equal(r.category,'Σούπες');const legacy=normalizeRecipe({name:'Old',category:'Κρέας'},allergens,id);assert.deepEqual(legacy.categories,['Κρέας']);assert.deepEqual(legacy.listIds,[])});
+
 test('search normalization removes accents and case',()=>{
   assert.equal(normalize('ΚΟΤΌΠΟΥΛΟ'),'κοτοπουλο');
   assert.equal(normalize('  Crème  '),'creme');
