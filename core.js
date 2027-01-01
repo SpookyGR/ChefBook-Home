@@ -228,9 +228,18 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
         parts.name=nextItem.text.replace(/^[-•*▪]\s*/,'').trim();i=next;
       }
     }
+    if(parts.quantity&&!parts.name){
+      let next=i+1;
+      while(next<ingredientLines.length&&(!ingredientLines[next].text||/^\[?input\]?$/i.test(ingredientLines[next].text)))next++;
+      const nextItem=ingredientLines[next];
+      if(nextItem&&nextItem.text&&!kind(nextItem)){
+        const following=amountParts(nextItem.text);
+        if(!following.quantity){parts.name=following.name||nextItem.text.replace(/^[-•*▪]\s*/,'').trim();i=next;}
+      }
+    }
     if(parts.name){
       let name=parts.name.replace(/\s+/g,' ').trim();
-      if(ingredientGroup)name=`${ingredientGroup} — ${name}`;
+      if(ingredientGroup)name=ingredientGroup+' — '+name;
       if(cookingContext&&!/ψήσιμο/i.test(name))name+=' (για το ψήσιμο)';
       ingredients.push({quantity:parts.quantity,unit:parts.unit,name});
     }
@@ -243,9 +252,8 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     let end=lines.length;
     for(let j=i+1;j<lines.length;j++)if(['serving','tips','tags','related','storage'].includes(kind(lines[j]))){end=j;break;}
     const candidate=lines.slice(i+1,end).map(x=>x.text).filter(Boolean).filter(x=>!/^\[?input\]?$/i.test(x));
-    const numbered=candidate.map(x=>x.replace(/^\s*\d+[.)-]\s*/,'').trim()).filter(Boolean);
-    const valid=candidate.filter(x=>/^\d+[.)-]\s*/.test(x));
-    const selected=valid.length?numbered:candidate.filter(x=>!kind({text:x,raw:x}));
+    const valid=candidate.filter(x=>/^\s*\d+[.)-]\s*/.test(x));
+    const selected=(valid.length?valid:candidate).filter(x=>!kind({text:x,raw:x})&&!/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(x))).map(x=>x.replace(/^\s*(?:(?:\d+)[.)-]|[-•*▪])\s*/,'').trim()).filter(Boolean);
     const value=selected.join('\n').trim();
     if(value.length>steps.length)steps=value;
   }
