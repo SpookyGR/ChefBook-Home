@@ -149,7 +149,7 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     if(n.startsWith('εκτελεση')||n.startsWith('μεθοδος')||n.startsWith('οδηγιες')||/^(method|instructions?)\b/i.test(n))return 'method';
     if(n.startsWith('για το ψησιμο'))return 'cooking';
     if(n.startsWith('για το σερβιρισμα')||n.startsWith('για το σερβισμα')||n==='σερβιρισμα'||n==='σερβισμα')return 'serving';
-    if(n==='tips'||n.startsWith('tips ')||n.startsWith('συμβουλες'))return 'tips';
+    if(n==='tips'||n.startsWith('tips ')||n==='tip'||n.startsWith('tip ')||n.startsWith('συμβουλες'))return 'tips';
     if(n==='tags'||n==='ετικετες')return 'tags';
     if(n==='video'||n.startsWith('video '))return 'video';
     if(n.startsWith('εξοπλισμος'))return 'equipment';
@@ -190,7 +190,9 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
   let ingredientEnd=lines.length;
   for(let i=ingredientStart;i<lines.length;i++){
     const k=kind(lines[i]);
-    if(['method','serving','video','equipment','tips','tags','related','storage'].includes(k)){
+    // "Για το σερβίρισμα" is often an ingredient subgroup, not the end
+    // of the ingredients section. Equipment marks the real boundary on Akis.
+    if(['method','video','equipment','tips','tags','related','storage'].includes(k)){
       ingredientEnd=i;break;
     }
   }
@@ -198,14 +200,15 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
   const structuredSource=contentIndex>=0||explicitIngredient>=0;
   const ingredientLines=lines.slice(ingredientStart,ingredientEnd);
   const quantityPattern=/^((?:\d+\s*)?[½¼¾⅓⅔⅛⅜⅝⅞]|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?|λίγο|λίγη|λίγα|λίγες|όσο χρειάζεται)\s*(.*)$/i;
-  const unitPattern=/^(kg|g|gr|γρ\.?|κιλά|κιλο|ml|l|lt|λίτρα|λίτρο|τεμ\.?|τμχ|pcs?|φλ\.?|φλιτζάνια?|κ\.?\s*σ\.?|κ\.?\s*γ\.?|κουταλι(?:ά|ες)|πρέζα|πρέζες)\s*(.*)$/i;
+  const unitPattern=/^(kg|g|gr|γρ\.?|κιλά|κιλο|ml|l|lt|λίτρα|λίτρο|τεμ\.?|τμχ|pcs?|σκ\.?|σκελί(?:δα|δες)?|κλ\.?|κλων(?:άρι|άρια)|φλ\.?|φλιτζάνια?|κ\.?\s*σ\.?|κ\.?\s*γ\.?|κουταλι(?:ά|ες)|πρέζα|πρέζες)\s*(.*)$/i;
   const ingredients=[];
-  let cookingContext=false;
+  let cookingContext=false,ingredientGroup='';
   const amountParts=line=>{
     const clean=normalizeLine(line).replace(/^[-•*▪]\s*/,'').trim();
-    const m=clean.match(quantityPattern);if(!m)return null;
-    const quantity=m[1].replace(/\s+/g,' ').trim();let rest=m[2].trim(),unit='';
-    const u=rest.match(unitPattern);if(u){unit=u[1].replace(/\s+/g,' ').trim();rest=u[2].trim()}
+    const m=clean.match(quantityPattern);
+    let quantity='',rest=clean;
+    if(m){quantity=m[1].replace(/\s+/g,' ').trim();rest=m[2].trim();}
+    let unit='';const u=rest.match(unitPattern);if(u){unit=u[1].replace(/\s+/g,' ').trim();rest=u[2].trim();}
     return {quantity,unit,name:rest};
   };
   for(let i=0;i<ingredientLines.length;i++){
@@ -214,9 +217,11 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     if(kind(item)==='cooking'){cookingContext=true;continue;}
     if(/^#+\s*$/.test(item.raw))continue;
     const candidate=line.replace(/^[-•*▪]\s*/,'').trim();
+    if(/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(candidate))){ingredientGroup=candidate;continue;}
     if(!structuredSource&&!/^[-•*▪]/.test(item.raw))continue;
     let parts=amountParts(candidate);
     if(!parts)continue;
+    if(!parts.quantity&&!/^[-•*▪]/.test(item.raw))continue;
     if(!parts.name){
       let next=i+1;
       while(next<ingredientLines.length&&(!ingredientLines[next].text||/^\[?input\]?$/i.test(ingredientLines[next].text)))next++;
@@ -225,25 +230,66 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
         parts.name=nextItem.text.replace(/^[-•*▪]\s*/,'').trim();i=next;
       }
     }
+    if(parts.quantity&&!parts.name){
+      let next=i+1;
+      while(next<ingredientLines.length&&(!ingredientLines[next].text||/^\[?input\]?$/i.test(ingredientLines[next].text)))next++;
+      const nextItem=ingredientLines[next];
+      if(nextItem&&nextItem.text&&!kind(nextItem)){
+        const following=amountParts(nextItem.text);
+        if(!following.quantity){parts.name=following.name||nextItem.text.replace(/^[-•*▪]\s*/,'').trim();i=next;}
+      }
+    }
     if(parts.name){
       let name=parts.name.replace(/\s+/g,' ').trim();
+      if(ingredientGroup)name=ingredientGroup+' — '+name;
       if(cookingContext&&!/ψήσιμο/i.test(name))name+=' (για το ψήσιμο)';
       ingredients.push({quantity:parts.quantity,unit:parts.unit,name});
     }
   }
 
-  // Parse numbered cooking steps only, ending before serving, tips, tags or related content.
-  const methodHeadings=lines.map((x,i)=>({x,i})).filter(({x})=>kind(x)==='method');
+  // Parse actual method steps. Some recipe sites (including Akis) have no
+  // explicit "Method" heading: they place the instructions after an equipment list
+  // and repeat the ingredient subgroup headings. Ignore top-of-page time labels.
+  const equipmentIndex=lines.findIndex(x=>kind(x)==='equipment');
+  const methodHeadings=lines.map((x,i)=>({x,i}))
+    .filter(({x,i})=>kind(x)==='method'&&(equipmentIndex>=0?i>equipmentIndex:i>=ingredientEnd));
   let steps='';
-  for(const {i} of methodHeadings){
-    let end=lines.length;
-    for(let j=i+1;j<lines.length;j++)if(['serving','tips','tags','related','storage'].includes(kind(lines[j]))){end=j;break;}
-    const candidate=lines.slice(i+1,end).map(x=>x.text).filter(Boolean).filter(x=>!/^\[?input\]?$/i.test(x));
-    const numbered=candidate.map(x=>x.replace(/^\s*\d+[.)-]\s*/,'').trim()).filter(Boolean);
-    const valid=candidate.filter(x=>/^\d+[.)-]\s*/.test(x));
-    const selected=valid.length?numbered:candidate.filter(x=>!kind({text:x,raw:x}));
-    const value=selected.join('\n').trim();
-    if(value.length>steps.length)steps=value;
+  const cleanStep=x=>x.replace(/^\s*(?:(?:\d+)[.)-]|[-•*▪])\s*/,'').trim();
+  if(methodHeadings.length){
+    for(const {i} of methodHeadings){
+      let end=lines.length;
+      for(let j=i+1;j<lines.length;j++){
+        if(['serving','tips','tags','related','storage'].includes(kind(lines[j]))){end=j;break;}
+      }
+      const candidate=lines.slice(i+1,end).map(x=>x.text).filter(Boolean)
+        .filter(x=>!/^[\[]?input[\]]?$/i.test(x));
+      const valid=candidate.filter(x=>/^\s*\d+[.)-]\s*/.test(x));
+      const selected=(valid.length?valid:candidate)
+        .filter(x=>!kind({text:x,raw:x})&&!/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(x)))
+        .map(cleanStep).filter(Boolean);
+      const value=selected.join('\n').trim();
+      if(value.length>steps.length)steps=value;
+    }
+  }else if(equipmentIndex>=0){
+    // Find the first instruction subgroup after the equipment list.
+    let methodStart=-1;
+    for(let i=equipmentIndex+1;i<lines.length-1;i++){
+      if(/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(lines[i].text)) &&
+         /^\s*[-•*▪]/.test(lines[i+1].raw)){
+        methodStart=i;break;
+      }
+    }
+    if(methodStart>=0){
+      const selected=[];
+      for(let i=methodStart+1;i<lines.length;i++){
+        const line=lines[i].text,raw=lines[i].raw;
+        if(!line)continue;
+        if(/^(χρόνος\s+(?:εκτέλεσης|ψησίματος|αναμονής)|μερίδες|δυσκολία|διατροφικός πίνακας|tips?|tags|ετικέτες)$/i.test(normalize(line)))break;
+        if(/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(line)))continue;
+        if(/^\s*[-•*▪]/.test(raw))selected.push(cleanStep(line));
+      }
+      steps=selected.filter(Boolean).join('\n').trim();
+    }
   }
 
   // Extract page tags from the last TAGS block (many recipe sites repeat ingredients before it).
