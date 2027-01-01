@@ -304,7 +304,7 @@ TIP
   assert.deepEqual(recipe.ingredients[1],{quantity:'1',unit:'σκ.',name:'Για το χοιρινό — σκόρδο'});
   assert.deepEqual(recipe.ingredients[2],{quantity:'',unit:'',name:'Για το χοιρινό — αλάτι'});
   assert.deepEqual(recipe.ingredients[3],{quantity:'',unit:'',name:'Για το χοιρινό — πιπέρι'});
-  assert.equal(recipe.steps.split('\\n').length,5);
+  assert.equal(recipe.steps.split('\n').length,5);
   assert.match(recipe.steps,/Προθερμαίνουμε/);
   assert.match(recipe.steps,/Ανακατεύουμε τη μουστάρδα/);
   assert.doesNotMatch(recipe.steps,/Για το χοιρινό|Σερβίρουμε αμέσως|TIP/);
