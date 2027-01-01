@@ -190,7 +190,9 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
   let ingredientEnd=lines.length;
   for(let i=ingredientStart;i<lines.length;i++){
     const k=kind(lines[i]);
-    if(['method','serving','video','equipment','tips','tags','related','storage'].includes(k)){
+    // "Για το σερβίρισμα" is often an ingredient subgroup, not the end
+    // of the ingredients section. Equipment marks the real boundary on Akis.
+    if(['method','video','equipment','tips','tags','related','storage'].includes(k)){
       ingredientEnd=i;break;
     }
   }
@@ -198,7 +200,7 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
   const structuredSource=contentIndex>=0||explicitIngredient>=0;
   const ingredientLines=lines.slice(ingredientStart,ingredientEnd);
   const quantityPattern=/^((?:\d+\s*)?[½¼¾⅓⅔⅛⅜⅝⅞]|\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?(?:\s*[-–—]\s*\d+(?:[.,]\d+)?)?|λίγο|λίγη|λίγα|λίγες|όσο χρειάζεται)\s*(.*)$/i;
-  const unitPattern=/^(kg|g|gr|γρ\.?|κιλά|κιλο|ml|l|lt|λίτρα|λίτρο|τεμ\.?|τμχ|pcs?|σκ\.?|σκελί(?:δα|δες)?|κλων(?:άρι|άρια)|φλ\.?|φλιτζάνια?|κ\.?\s*σ\.?|κ\.?\s*γ\.?|κουταλι(?:ά|ες)|πρέζα|πρέζες)\s*(.*)$/i;
+  const unitPattern=/^(kg|g|gr|γρ\.?|κιλά|κιλο|ml|l|lt|λίτρα|λίτρο|τεμ\.?|τμχ|pcs?|σκ\.?|σκελί(?:δα|δες)?|κλ\.?|κλων(?:άρι|άρια)|φλ\.?|φλιτζάνια?|κ\.?\s*σ\.?|κ\.?\s*γ\.?|κουταλι(?:ά|ες)|πρέζα|πρέζες)\s*(.*)$/i;
   const ingredients=[];
   let cookingContext=false,ingredientGroup='';
   const amountParts=line=>{
@@ -245,17 +247,49 @@ export function parseRecipeText(raw,sourceLabel='OCR / pasted text'){
     }
   }
 
-  // Parse numbered cooking steps only, ending before serving, tips, tags or related content.
-  const methodHeadings=lines.map((x,i)=>({x,i})).filter(({x})=>kind(x)==='method');
+  // Parse actual method steps. Some recipe sites (including Akis) have no
+  // explicit "Method" heading: they place the instructions after an equipment list
+  // and repeat the ingredient subgroup headings. Ignore top-of-page time labels.
+  const equipmentIndex=lines.findIndex(x=>kind(x)==='equipment');
+  const methodHeadings=lines.map((x,i)=>({x,i}))
+    .filter(({x,i})=>kind(x)==='method'&&(equipmentIndex>=0?i>equipmentIndex:i>=ingredientEnd));
   let steps='';
-  for(const {i} of methodHeadings){
-    let end=lines.length;
-    for(let j=i+1;j<lines.length;j++)if(['serving','tips','tags','related','storage'].includes(kind(lines[j]))){end=j;break;}
-    const candidate=lines.slice(i+1,end).map(x=>x.text).filter(Boolean).filter(x=>!/^\[?input\]?$/i.test(x));
-    const valid=candidate.filter(x=>/^\s*\d+[.)-]\s*/.test(x));
-    const selected=(valid.length?valid:candidate).filter(x=>!kind({text:x,raw:x})&&!/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(x))).map(x=>x.replace(/^\s*(?:(?:\d+)[.)-]|[-•*▪])\s*/,'').trim()).filter(Boolean);
-    const value=selected.join('\n').trim();
-    if(value.length>steps.length)steps=value;
+  const cleanStep=x=>x.replace(/^\s*(?:(?:\d+)[.)-]|[-•*▪])\s*/,'').trim();
+  if(methodHeadings.length){
+    for(const {i} of methodHeadings){
+      let end=lines.length;
+      for(let j=i+1;j<lines.length;j++){
+        if(['serving','tips','tags','related','storage'].includes(kind(lines[j]))){end=j;break;}
+      }
+      const candidate=lines.slice(i+1,end).map(x=>x.text).filter(Boolean)
+        .filter(x=>!/^[\[]?input[\]]?$/i.test(x));
+      const valid=candidate.filter(x=>/^\s*\d+[.)-]\s*/.test(x));
+      const selected=(valid.length?valid:candidate)
+        .filter(x=>!kind({text:x,raw:x})&&!/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(x)))
+        .map(cleanStep).filter(Boolean);
+      const value=selected.join('\n').trim();
+      if(value.length>steps.length)steps=value;
+    }
+  }else if(equipmentIndex>=0){
+    // Find the first instruction subgroup after the equipment list.
+    let methodStart=-1;
+    for(let i=equipmentIndex+1;i<lines.length-1;i++){
+      if(/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(lines[i].text)) &&
+         /^\s*[-•*▪]/.test(lines[i+1].raw)){
+        methodStart=i;break;
+      }
+    }
+    if(methodStart>=0){
+      const selected=[];
+      for(let i=methodStart+1;i<lines.length;i++){
+        const line=lines[i].text,raw=lines[i].raw;
+        if(!line)continue;
+        if(/^(χρόνος\s+(?:εκτέλεσης|ψησίματος|αναμονής)|μερίδες|δυσκολία|διατροφικός πίνακας|tips?|tags|ετικέτες)$/i.test(normalize(line)))break;
+        if(/^για\s+(?:το|τη|την|τα|τις|τον)\s+/i.test(normalize(line)))continue;
+        if(/^\s*[-•*▪]/.test(raw))selected.push(cleanStep(line));
+      }
+      steps=selected.filter(Boolean).join('\n').trim();
+    }
   }
 
   // Extract page tags from the last TAGS block (many recipe sites repeat ingredients before it).
